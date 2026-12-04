@@ -204,9 +204,10 @@ class MikoTTS implements TTSInterface
         $headers = [
             "Authorization: Key ".PbxSettings::getValueByKey('PBXLicense'),
             "Content-Type: application/json",
-            "X-Request-ID: ".time(),
+            "X-Request-ID: ".self::uuidV4(),
         ];
         curl_setopt($curl, CURLOPT_HTTPHEADER, $headers);
+        curl_setopt($curl, CURLOPT_USERAGENT, $this->userAgent());
         curl_setopt($curl, CURLOPT_FILE, $fp);
         curl_setopt($curl, CURLOPT_TIMEOUT, 10);
         curl_setopt($curl, CURLOPT_POST, true);
@@ -243,6 +244,48 @@ class MikoTTS implements TTSInterface
         $this->logger->writeError($errorDescription);
 
         return null;
+    }
+
+    /**
+     * User-Agent: MikoPBX-ModuleSmartIVR/<module version> (MikoPBX/<PBX version>).
+     * Пустая версия или неподставленный %ModuleVersion% дают 0; ошибка чтения module.json синтез не прерывает.
+     *
+     * @return string
+     */
+    private function userAgent(): string
+    {
+        $moduleVersion = '';
+        $json          = @file_get_contents(dirname(__DIR__) . '/module.json');
+        if ($json !== false) {
+            $data = json_decode($json, true);
+            if (is_array($data) && isset($data['version']) && is_string($data['version'])) {
+                $moduleVersion = trim($data['version']);
+            }
+        }
+        if ($moduleVersion === '' || $moduleVersion === '%ModuleVersion%') {
+            $moduleVersion = '0';
+        }
+
+        $pbxVersion = trim((string)PbxSettings::getValueByKey('PBXVersion'));
+        if ($pbxVersion === '') {
+            $pbxVersion = '0';
+        }
+
+        return "MikoPBX-ModuleSmartIVR/{$moduleVersion} (MikoPBX/{$pbxVersion})";
+    }
+
+    /**
+     * UUID v4 из random_bytes(16), формат 8-4-4-4-12.
+     *
+     * @return string
+     */
+    private static function uuidV4(): string
+    {
+        $bytes    = random_bytes(16);
+        $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
+        $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
+
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
     }
 
     /**
